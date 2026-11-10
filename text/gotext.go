@@ -570,6 +570,8 @@ func (s *shaperImpl) Shape(pathOps *op.Ops, gs []Glyph) clip.PathSpec {
 			outline = glyphData
 		case font.GlyphSVG:
 			outline = glyphData.Outline
+		case font.GlyphColor:
+			outline = colrSilhouette(face, glyphData.Paint)
 		default:
 			continue
 		}
