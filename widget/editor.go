@@ -382,6 +382,10 @@ func (e *Editor) processKey(gtx layout.Context) (EditorEvent, bool) {
 		key.Filter{Focus: e, Name: "V", Required: key.ModShortcut},
 		key.Filter{Focus: e, Name: "X", Required: key.ModShortcut},
 		key.Filter{Focus: e, Name: "A", Required: key.ModShortcut},
+		// CUA clipboard keys: Ctrl+Insert copies, Shift+Insert pastes,
+		// Shift+Delete (below) cuts.
+		key.Filter{Focus: e, Name: key.NameInsert, Required: key.ModShortcut},
+		key.Filter{Focus: e, Name: key.NameInsert, Required: key.ModShift},
 
 		key.Filter{Focus: e, Name: key.NameDeleteBackward, Optional: key.ModShortcutAlt | key.ModShift},
 		key.Filter{Focus: e, Name: key.NameDeleteForward, Optional: key.ModShortcutAlt | key.ModShift},
@@ -516,25 +520,44 @@ func (e *Editor) command(gtx layout.Context, k key.Event) (EditorEvent, bool) {
 			e.text.MoveWord(1*direction, selAct)
 		}
 	}
-	if k.Modifiers.Contain(key.ModShortcut) {
-		switch k.Name {
-		// Initiate a paste operation, by requesting the clipboard contents; other
-		// half is in Editor.processKey() under clipboard.Event.
-		case "V":
-			if !e.ReadOnly {
-				gtx.Execute(clipboard.ReadCmd{Tag: e})
-			}
-		// Copy or Cut selection -- ignored if nothing selected.
-		case "C", "X":
-			e.scratch = e.text.SelectedText(e.scratch)
-			if text := string(e.scratch); text != "" {
-				gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
-				if k.Name == "X" && !e.ReadOnly {
-					if e.Delete(1) != 0 {
-						return ChangeEvent{}, true
-					}
+	// copyCut copies the selection, and with cut deletes it -- ignored if
+	// nothing is selected.
+	copyCut := func(cut bool) (EditorEvent, bool) {
+		e.scratch = e.text.SelectedText(e.scratch)
+		if text := string(e.scratch); text != "" {
+			gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
+			if cut && !e.ReadOnly {
+				if e.Delete(1) != 0 {
+					return ChangeEvent{}, true
 				}
 			}
+		}
+		return nil, false
+	}
+	// Initiate a paste operation, by requesting the clipboard contents; other
+	// half is in Editor.processKey() under clipboard.Event.
+	paste := func() {
+		if !e.ReadOnly {
+			gtx.Execute(clipboard.ReadCmd{Tag: e})
+		}
+	}
+	switch {
+	case k.Name == key.NameInsert && k.Modifiers == key.ModShift:
+		paste()
+		return nil, false
+	case k.Name == key.NameDeleteForward && k.Modifiers == key.ModShift:
+		return copyCut(true)
+	}
+	if k.Modifiers.Contain(key.ModShortcut) {
+		switch k.Name {
+		case "V":
+			paste()
+		case "C", "X":
+			if ev, ok := copyCut(k.Name == "X"); ok {
+				return ev, ok
+			}
+		case key.NameInsert:
+			copyCut(false)
 		// Select all
 		case "A":
 			e.text.SetCaret(0, e.text.Len())
