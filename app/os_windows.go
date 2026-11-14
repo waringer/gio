@@ -725,7 +725,11 @@ func pointerKind(msg uint32, pi windows.PointerInfo) pointer.Kind {
 }
 
 func (w *window) pointerUpdate(pi windows.PointerInfo, pid pointer.ID, kind pointer.Kind, lParam uintptr) {
-	if !w.config.Focused && kind != pointer.Leave {
+	// Recover the focus on a click (see "recover focus on click"), not on
+	// every move: windows whose input queues are attached (owned windows
+	// on other threads) would otherwise take the focus from each other
+	// when the pointer merely passes over them.
+	if !w.config.Focused && kind == pointer.Press {
 		windows.SetFocus(w.hwnd)
 	}
 
