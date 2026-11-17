@@ -299,7 +299,7 @@ func windowProc(hwnd syscall.Handle, msg uint32, wParam, lParam uintptr) uintptr
 			r = utf16.DecodeRune(w.highSurrogate, r)
 		}
 		w.highSurrogate = 0
-		if unicode.IsPrint(r) {
+		if isTextRune(r) {
 			w.w.EditorInsert(string(r))
 		}
 		// The message is processed.
@@ -794,6 +794,12 @@ func (w *window) scrollEvent(wParam, lParam uintptr, horizontal bool, kmods key.
 		Time:      windows.GetMessageTime(),
 	})
 }
+
+// isTextRune reports whether a typed character is inserted into the editor.
+// unicode.IsPrint would drop every space but U+0020, such as the no-break
+// space U+00A0 (Alt+0160 or Alt+255 on the numeric keypad); IsGraphic
+// keeps them and still drops control characters.
+func isTextRune(r rune) bool { return unicode.IsGraphic(r) }
 
 // Adapted from https://blogs.msdn.microsoft.com/oldnewthing/20060126-00/?p=32513/
 func (w *window) runLoop() {
