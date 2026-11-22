@@ -562,17 +562,8 @@ func (s *shaperImpl) Shape(pathOps *op.Ops, gs []Glyph) clip.PathSpec {
 			continue
 		}
 		scaleFactor := fixedToFloat(ppem) / float32(face.Upem())
-		glyphData := face.GlyphData(gid)
-
-		var outline font.GlyphOutline
-		switch glyphData := glyphData.(type) {
-		case font.GlyphOutline:
-			outline = glyphData
-		case font.GlyphSVG:
-			outline = glyphData.Outline
-		case font.GlyphColor:
-			outline = colrSilhouette(face, glyphData.Paint)
-		default:
+		outline, ok := glyphOutline(face, gid)
+		if !ok {
 			continue
 		}
 
@@ -621,6 +612,32 @@ func (s *shaperImpl) Shape(pathOps *op.Ops, gs []Glyph) clip.PathSpec {
 		lastPos = lastPos.Add(lastArg)
 	}
 	return builder.End()
+}
+
+// glyphOutline returns the outline that Shape draws for glyph gid of face;
+// false if it draws none (Bitmaps draws image bitmaps).
+func glyphOutline(face *font.Face, gid font.GID) (font.GlyphOutline, bool) {
+	switch glyphData := face.GlyphData(gid).(type) {
+	case font.GlyphOutline:
+		return glyphData, true
+	case font.GlyphSVG:
+		return glyphData.Outline, true
+	case font.GlyphColor:
+		return colrSilhouette(face, glyphData.Paint), true
+	case font.GlyphBitmap:
+		// Bitmaps draws only image formats; for other embedded bitmaps
+		// (such as the black and white strikes of Calibri) draw the
+		// outline the font has as well.
+		if glyphData.Outline != nil && !imageBitmap(glyphData.Format) {
+			return *glyphData.Outline, true
+		}
+	}
+	return font.GlyphOutline{}, false
+}
+
+// imageBitmap reports whether Bitmaps draws bitmap glyphs of format f.
+func imageBitmap(f font.BitmapFormat) bool {
+	return f == font.PNG || f == font.JPG || f == font.TIFF
 }
 
 func fixedToFloat(i fixed.Int26_6) float32 {
